@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 
 /// <summary>Shop window opened by the shop room interaction.</summary>
@@ -45,18 +46,28 @@ public class ShopUI : MonoBehaviour
         }
 
         BuildUI(canvas.transform);
+        SceneManager.sceneLoaded += OnSceneLoaded;
     }
 
     private void Start()
     {
+        RefreshKoreanFont();
+    }
+
+    private void OnSceneLoaded(Scene scene, LoadSceneMode mode)
+    {
+        RefreshKoreanFont();
+    }
+
+    private void RefreshKoreanFont()
+    {
         UIManager uiManager = FindObjectOfType<UIManager>(true);
-        if (uiManager != null && uiManager.KoreanUiFont != null)
-        {
-            koreanUiFont = uiManager.KoreanUiFont;
-            foreach (TMP_Text text in overlay.GetComponentsInChildren<TMP_Text>(true))
-                text.font = koreanUiFont;
-            interactionPrompt.font = koreanUiFont;
-        }
+        if (uiManager == null || uiManager.KoreanUiFont == null)
+            return;
+
+        koreanUiFont = uiManager.KoreanUiFont;
+        ApplyKoreanFont(overlay.transform);
+        interactionPrompt.font = koreanUiFont;
     }
 
     private void Update()
@@ -67,6 +78,7 @@ public class ShopUI : MonoBehaviour
 
     private void OnDestroy()
     {
+        SceneManager.sceneLoaded -= OnSceneLoaded;
         if (IsOpen)
         {
             IsOpen = false;
@@ -146,6 +158,7 @@ public class ShopUI : MonoBehaviour
 
     public void OpenShop(ItemData[] stock, int fullHealPrice)
     {
+        RefreshKoreanFont();
         currentStock = stock ?? new ItemData[0];
         healthRestorePrice = Mathf.Max(0, fullHealPrice);
         PopulateProductList();
@@ -200,6 +213,8 @@ public class ShopUI : MonoBehaviour
 
     public void SetInteractionAvailable(bool available)
     {
+        if (available)
+            RefreshKoreanFont();
         playerNearShop = available;
         if (interactionPrompt != null && !IsOpen)
             interactionPrompt.gameObject.SetActive(available);

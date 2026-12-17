@@ -8,6 +8,7 @@ public class PlayerSkillController : MonoBehaviour
     private float parryCooldown;
     private float nextParryTime;
     private Coroutine parryRoutine;
+    private GameObject activeWard;
 
     public bool IsParrying { get; private set; }
     public float ParryCooldownRemaining => Mathf.Max(0f, nextParryTime - Time.time);
@@ -43,8 +44,11 @@ public class PlayerSkillController : MonoBehaviour
     private IEnumerator ParryRoutine()
     {
         IsParrying = true;
+        activeWard = AegisWardVfx.Show(transform);
         yield return new WaitForSeconds(parryDuration);
         IsParrying = false;
+        if (activeWard != null) Destroy(activeWard);
+        activeWard = null;
         parryRoutine = null;
     }
 
@@ -57,5 +61,7 @@ public class PlayerSkillController : MonoBehaviour
         }
 
         IsParrying = false;
+        if (activeWard != null) Destroy(activeWard);
+        activeWard = null;
     }
 }

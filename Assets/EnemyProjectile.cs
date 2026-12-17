@@ -45,11 +45,17 @@ public class EnemyProjectile : MonoBehaviour
         if (playerSkills != null && playerSkills.IsParrying)
         {
             Debug.Log("패링으로 적 투사체를 제거했습니다.", targetStats);
+            Vector2 parryPosition = other.ClosestPoint(transform.position);
+            PerfectParryFlashVfx.PlayAt(new Vector3(parryPosition.x, parryPosition.y, targetStats.transform.position.z));
             Destroy(gameObject);
             return;
         }
 
+        Vector2 hitPosition = other.ClosestPoint(transform.position);
+        bool damageApplied = !targetStats.isDead && !targetStats.isInvincible && damage > 0;
         targetStats.TakeDamage(damage);
+        if (damageApplied)
+            CounterHitBurstVfx.PlayAt(new Vector3(hitPosition.x, hitPosition.y, targetStats.transform.position.z));
         Destroy(gameObject);
     }
 }

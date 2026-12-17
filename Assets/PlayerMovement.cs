@@ -31,7 +31,9 @@ public class PlayerMovement : MonoBehaviour
     private bool isGrounded;
     private bool isFacingRight = true; 
     private bool isAttacking = false;
-    private CharacterStats myStats; 
+    private CharacterStats myStats;
+    private readonly Collider2D[] groundCheckResults = new Collider2D[8];
+    private ContactFilter2D groundContactFilter;
 
     public bool CanAttack => !isAttacking && !isDashing;
 
@@ -42,6 +44,10 @@ public class PlayerMovement : MonoBehaviour
         // ✨ 자식 오브젝트(Visual)의 Animator를 가져옵니다.
         anim = GetComponentInChildren<Animator>();               
         myStats = GetComponent<CharacterStats>();
+
+        groundContactFilter = new ContactFilter2D();
+        groundContactFilter.SetLayerMask(~0);
+        groundContactFilter.useTriggers = false;
     }
     
     public void SetHorizontalInput(float input)
@@ -73,12 +79,8 @@ public class PlayerMovement : MonoBehaviour
             Flip();
         }
 
-        Collider2D groundCollider = null;
-        if (groundCheck != null)
-        {
-            groundCollider = Physics2D.OverlapBox(groundCheck.position, boxSize, 0f, groundLayer);
-            isGrounded = groundCollider != null;
-        }
+        Collider2D groundCollider = FindGroundCollider();
+        isGrounded = groundCollider != null;
 
         if (!isAttacking && !isDroppingThrough && Input.GetButtonDown("Jump"))
         {
@@ -98,18 +100,50 @@ public class PlayerMovement : MonoBehaviour
         }
     }
     
+    private Collider2D FindGroundCollider()
+    {
+        if (groundCheck == null)
+            return null;
+
+        int hitCount = Physics2D.OverlapBox(
+            groundCheck.position, boxSize, 0f, groundContactFilter, groundCheckResults);
+        Collider2D firstValidGround = null;
+
+        for (int i = 0; i < hitCount; i++)
+        {
+            Collider2D candidate = groundCheckResults[i];
+            if (candidate == null)
+                continue;
+
+            // One-way platforms count as ground even when their GameObject is on a
+            // layer that was not included in the regular groundLayer mask.
+            if (candidate.GetComponentInParent<OneWayPlatform>() != null)
+                return candidate;
+
+            int candidateLayer = 1 << candidate.gameObject.layer;
+            if (firstValidGround == null && (groundLayer.value & candidateLayer) != 0)
+                firstValidGround = candidate;
+        }
+
+        return firstValidGround;
+    }
     private IEnumerator DropThroughPlatform(Collider2D platformCollider)
     {
         if (playerCollider == null || platformCollider == null || rb == null)
             yield break;
 
+        // Use the player's starting feet height as the local platform surface.
+        // The TilemapCollider2D bounds may include many other platforms.
+        float platformSurfaceY = playerCollider.bounds.min.y;
+
         isDroppingThrough = true;
         Physics2D.IgnoreCollision(playerCollider, platformCollider, true);
         rb.velocity = new Vector2(rb.velocity.x, -Mathf.Abs(dropThroughFallSpeed));
 
-        // 플레이어의 콜라이더 전체가 발판 아래로 빠져나올 때까지 충돌을 무시합니다.
+        // Keep ignoring the platform until the player's center has passed below
+        // the surface. If the player lands on regular ground first, release then.
         while (playerCollider != null && platformCollider != null &&
-               playerCollider.bounds.max.y >= platformCollider.bounds.min.y)
+               playerCollider.bounds.center.y >= platformSurfaceY && !HasSolidGroundContact())
         {
             yield return null;
         }
@@ -120,6 +154,28 @@ public class PlayerMovement : MonoBehaviour
             Physics2D.IgnoreCollision(playerCollider, platformCollider, false);
 
         isDroppingThrough = false;
+    }
+
+    private bool HasSolidGroundContact()
+    {
+        if (groundCheck == null)
+            return false;
+
+        int hitCount = Physics2D.OverlapBox(
+            groundCheck.position, boxSize, 0f, groundContactFilter, groundCheckResults);
+
+        for (int i = 0; i < hitCount; i++)
+        {
+            Collider2D candidate = groundCheckResults[i];
+            if (candidate == null || candidate.GetComponentInParent<OneWayPlatform>() != null)
+                continue;
+
+            int candidateLayer = 1 << candidate.gameObject.layer;
+            if ((groundLayer.value & candidateLayer) != 0)
+                return true;
+        }
+
+        return false;
     }
 
     void Flip()

@@ -1,7 +1,7 @@
 using System.Collections;
 using UnityEngine;
 
-/// <summary>Bringer of Death's basic boss loop. Special attacks can be added here later.</summary>
+/// <summary>Phase one: slash, then vanish and reappear behind the player.</summary>
 public class BringerOfDeathBossAI : MonoBehaviour
 {
     [Header("Target and movement")]
@@ -15,6 +15,14 @@ public class BringerOfDeathBossAI : MonoBehaviour
 
     [Header("Basic attack")]
     [SerializeField, Min(0.1f)] private float attackDuration = 1f;
+    [SerializeField, Min(0f)] private float hitDelay = 0.35f;
+    [SerializeField, Min(0f)] private float attackWarningDuration = 0.45f;
+    [SerializeField, Min(0f)] private float attackCooldown = 0.65f;
+    [SerializeField, Min(0f)] private float teleportOutDuration = 0.9f;
+    [SerializeField, Min(0f)] private float teleportInDuration = 0.9f;
+    [SerializeField, Min(0f)] private float teleportBehindDistance = 2.8f;
+    [SerializeField, Min(0f)] private float teleportInterval = 1.2f;
+    [SerializeField, Min(0f)] private float teleportAttackRange = 3.5f;
     [SerializeField, Min(0)] private int goldDropAmount = 100;
     [SerializeField] private Transform attackPoint;
     [SerializeField] private Transform visual;
@@ -27,6 +35,8 @@ public class BringerOfDeathBossAI : MonoBehaviour
     private bool isAttacking;
     private float attackPointDistance;
     private Vector3 visualBaseScale;
+    private Vector3 visualBasePosition;
+    private int attacksSinceTeleport;
 
     private void Awake()
     {
@@ -37,6 +47,8 @@ public class BringerOfDeathBossAI : MonoBehaviour
         animator = visual != null ? visual.GetComponent<Animator>() : GetComponentInChildren<Animator>();
         if (visual != null)
             visualBaseScale = visual.localScale;
+        if (visual != null)
+            visualBasePosition = visual.localPosition;
         if (attackPoint != null)
             attackPointDistance = Mathf.Abs(attackPoint.localPosition.x);
     }
@@ -86,7 +98,12 @@ public class BringerOfDeathBossAI : MonoBehaviour
         {
             StopMoving();
             if (characterAttack != null && characterAttack.CanAttack())
-                StartCoroutine(PerformAttack());
+            {
+                if (attacksSinceTeleport >= 1 && distance <= teleportAttackRange)
+                    StartCoroutine(TeleportAttack());
+                else
+                    StartCoroutine(PerformAttack());
+            }
             return;
         }
 
@@ -106,15 +123,19 @@ public class BringerOfDeathBossAI : MonoBehaviour
 
     private void FindPlayer()
     {
-        Collider2D playerCollider = Physics2D.OverlapCircle(transform.position, detectRange, playerLayer);
-        if (playerCollider == null)
+        Collider2D[] playerColliders = Physics2D.OverlapCircleAll(transform.position, detectRange, playerLayer);
+        foreach (Collider2D playerCollider in playerColliders)
         {
-            player = null;
-            return;
+            CharacterStats playerStats = playerCollider.GetComponentInParent<CharacterStats>();
+            if (playerStats != null && !playerStats.isDead)
+            {
+                player = playerStats.transform;
+                return;
+            }
         }
 
-        CharacterStats playerStats = playerCollider.GetComponentInParent<CharacterStats>();
-        player = playerStats != null ? playerStats.transform : playerCollider.transform;
+        GameObject playerObject = GameObject.FindGameObjectWithTag("Player");
+        player = playerObject != null ? playerObject.transform : null;
     }
 
     private bool IsGrounded()
@@ -133,7 +154,12 @@ public class BringerOfDeathBossAI : MonoBehaviour
             return;
 
         if (visual != null)
+        {
             visual.localScale = new Vector3(visualBaseScale.x * direction, visualBaseScale.y, visualBaseScale.z);
+            Vector3 visualPosition = visualBasePosition;
+            visualPosition.x *= direction;
+            visual.localPosition = visualPosition;
+        }
         if (attackPoint != null)
         {
             Vector3 position = attackPoint.localPosition;
@@ -147,14 +173,89 @@ public class BringerOfDeathBossAI : MonoBehaviour
         isAttacking = true;
         StopMoving();
 
-        if (animator != null)
-            animator.SetTrigger("Attack");
+        ShowAttackWarning();
+        yield return new WaitForSeconds(attackWarningDuration);
+        if (stats != null && stats.isDead) yield break;
+        FacePlayer();
+        if (animator != null) animator.Play("Bringer_Attack", 0, 0f);
         characterAttack.DoAttack();
 
-        yield return new WaitForSeconds(attackDuration);
+        yield return new WaitForSeconds(hitDelay);
+        if (stats == null || !stats.isDead)
+            characterAttack.HitCheck();
+        yield return new WaitForSeconds(Mathf.Max(0f, attackDuration - hitDelay) + attackCooldown);
+        attacksSinceTeleport++;
+        yield return new WaitForSeconds(teleportInterval);
         isAttacking = false;
     }
 
+    private IEnumerator TeleportAttack()
+    {
+        isAttacking = true;
+        StopMoving();
+
+        if (animator != null)
+            animator.Play("Bringer_Death", 0, 0f);
+        yield return new WaitForSeconds(teleportOutDuration);
+        if (stats != null && stats.isDead) yield break;
+
+        float playerFacing = Mathf.Sign(player.localScale.x);
+        if (Mathf.Approximately(playerFacing, 0f)) playerFacing = 1f;
+        float behindPlayerX = player.position.x - playerFacing * teleportBehindDistance;
+        Vector2 groundProbe = new Vector2(behindPlayerX, player.position.y + 2f);
+        RaycastHit2D groundHit = Physics2D.Raycast(groundProbe, Vector2.down, 4f, groundLayer);
+        if (groundHit.collider == null)
+        {
+            float otherSideX = player.position.x + playerFacing * teleportBehindDistance;
+            RaycastHit2D otherSideGround = Physics2D.Raycast(new Vector2(otherSideX, player.position.y + 2f), Vector2.down, 4f, groundLayer);
+            if (otherSideGround.collider != null)
+                behindPlayerX = otherSideX;
+        }
+        transform.position = new Vector3(behindPlayerX, transform.position.y, transform.position.z);
+        FacePlayer();
+
+        float reverseElapsed = 0f;
+        while (reverseElapsed < teleportInDuration)
+        {
+            if (stats != null && stats.isDead) yield break;
+            float normalizedTime = 1f - reverseElapsed / Mathf.Max(teleportInDuration, 0.01f);
+            if (animator != null)
+                animator.Play("Bringer_Death", 0, normalizedTime);
+            reverseElapsed += Time.deltaTime;
+            yield return null;
+        }
+        if (animator != null) animator.Play("Bringer_Death", 0, 0f);
+        if (stats != null && stats.isDead) yield break;
+
+        ShowAttackWarning();
+        yield return new WaitForSeconds(attackWarningDuration);
+        if (stats != null && stats.isDead) yield break;
+        FacePlayer();
+        if (animator != null) animator.Play("Bringer_Attack", 0, 0f);
+        characterAttack.DoAttack();
+        yield return new WaitForSeconds(hitDelay);
+        if (stats == null || !stats.isDead)
+            characterAttack.HitCheck();
+        yield return new WaitForSeconds(Mathf.Max(0f, attackDuration - hitDelay) + attackCooldown);
+        attacksSinceTeleport = 0;
+        isAttacking = false;
+    }
+
+    private void ShowAttackWarning()
+    {
+        float facingDirection = player != null && player.position.x < transform.position.x ? -1f : 1f;
+        Collider2D bossCollider = GetComponent<Collider2D>();
+        Vector3 warningPosition = transform.position + new Vector3(facingDirection * 0.4f, 1.2f, -0.1f);
+        if (bossCollider != null)
+        {
+            Bounds bounds = bossCollider.bounds;
+            warningPosition = new Vector3(
+                bounds.center.x + facingDirection * bounds.extents.x * 0.5f,
+                bounds.max.y + 0.15f,
+                transform.position.z - 0.1f);
+        }
+        RadiantBurstVfx.PlayAt(warningPosition);
+    }
     private void StopMoving()
     {
         if (body != null)
@@ -171,6 +272,7 @@ public class BringerOfDeathBossAI : MonoBehaviour
 
         if (animator != null)
         {
+            animator.speed = 1f;
             animator.ResetTrigger("Attack");
             animator.SetBool("isMoving", false);
         }

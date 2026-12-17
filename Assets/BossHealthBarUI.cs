@@ -9,7 +9,8 @@ public class BossHealthBarUI : MonoBehaviour
 
     private GameObject panelRoot;
     private TextMeshProUGUI bossNameText;
-    private Image healthFill;
+    private RectTransform healthFillRect;
+    private float healthFillMaxWidth;
     private CharacterStats currentBoss;
 
     private void Awake()
@@ -53,8 +54,12 @@ public class BossHealthBarUI : MonoBehaviour
 
     private void UpdateHealth(int currentHealth, int maxHealth)
     {
-        if (healthFill != null)
-            healthFill.fillAmount = maxHealth > 0 ? Mathf.Clamp01((float)currentHealth / maxHealth) : 0f;
+        if (healthFillRect == null)
+            return;
+
+        float ratio = maxHealth > 0 ? Mathf.Clamp01((float)currentHealth / maxHealth) : 0f;
+        healthFillRect.SetSizeWithCurrentAnchors(
+            RectTransform.Axis.Horizontal, healthFillMaxWidth * ratio);
     }
 
     private void UnsubscribeFromCurrentBoss()
@@ -128,16 +133,14 @@ public class BossHealthBarUI : MonoBehaviour
 
         Image fill = CreateImage("HealthFill", healthBackground.transform,
             new Color(0.78f, 0.12f, 0.19f, 1f));
-        fill.type = Image.Type.Filled;
-        fill.fillMethod = Image.FillMethod.Horizontal;
-        fill.fillOrigin = (int)Image.OriginHorizontal.Left;
-        fill.fillAmount = 1f;
-        healthFill = fill;
         RectTransform fillRect = fill.rectTransform;
-        fillRect.anchorMin = Vector2.zero;
-        fillRect.anchorMax = Vector2.one;
-        fillRect.offsetMin = new Vector2(2f, 2f);
-        fillRect.offsetMax = new Vector2(-2f, -2f);
+        healthFillMaxWidth = healthRect.sizeDelta.x - 4f;
+        fillRect.anchorMin = new Vector2(0f, 0f);
+        fillRect.anchorMax = new Vector2(0f, 1f);
+        fillRect.pivot = new Vector2(0f, 0.5f);
+        fillRect.anchoredPosition = new Vector2(2f, 0f);
+        fillRect.sizeDelta = new Vector2(healthFillMaxWidth, -4f);
+        healthFillRect = fillRect;
     }
 
     private static Image CreateImage(string objectName, Transform parent, Color color)

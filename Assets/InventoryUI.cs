@@ -248,6 +248,7 @@ public class InventoryUI : MonoBehaviour
         if (slotData.item.itemType != ItemType.Consumable) return false;
         CharacterStats stats = FindPlayerStats();
         if (stats == null || !stats.Heal(slotData.item.healAmount)) return false;
+        PotionDrinkVfx.PlayAt(stats.transform);
 
         Debug.Log($"[아이템 사용] {slotData.item.itemName} 사용");
         slotData.quantity--;
