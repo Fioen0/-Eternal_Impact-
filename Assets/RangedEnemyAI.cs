@@ -13,6 +13,7 @@ public class RangedEnemyAI : MonoBehaviour
     [SerializeField] private EnemyProjectile projectilePrefab;
     [SerializeField] private Transform firePoint;
     [SerializeField, Min(0f)] private float projectileSpeed = 5f;
+    [SerializeField, Range(0f, 0.5f)] private float aimLeadSeconds = 0.15f;
     [SerializeField, Min(0.1f)] private float attackCooldown = 4.5f;
     [SerializeField, Min(0f)] private float attackWindupDuration = 0.65f;
     [SerializeField, Min(0.1f)] private float attackAnimationDuration = 0.8f;
@@ -102,7 +103,7 @@ public class RangedEnemyAI : MonoBehaviour
     private void BeginAttackWarning(Vector2 direction)
     {
         nextAttackTime = Time.time + attackCooldown;
-        queuedTarget = null;
+        queuedTarget = player;
         queuedDirection = direction;
         isAttacking = true;
 
@@ -144,10 +145,24 @@ public class RangedEnemyAI : MonoBehaviour
             return;
         }
 
+        if (characterStats != null && characterStats.isDead) return;
         Vector3 origin = firePoint != null ? firePoint.position : transform.position;
-        Vector2 direction = queuedTarget != null
-            ? (Vector2)queuedTarget.position - (Vector2)origin
-            : queuedDirection;
+        Vector2 direction = queuedDirection;
+        if (queuedTarget != null)
+        {
+            Collider2D targetCollider = queuedTarget.GetComponent<Collider2D>();
+            Vector2 targetPosition = targetCollider != null
+                ? (Vector2)targetCollider.bounds.center : (Vector2)queuedTarget.position;
+            Rigidbody2D targetBody = targetCollider != null
+                ? targetCollider.attachedRigidbody : queuedTarget.GetComponentInParent<Rigidbody2D>();
+            if (targetBody != null)
+                targetPosition += targetBody.velocity * aimLeadSeconds;
+            direction = targetPosition - (Vector2)origin;
+            FacePlayer(direction.x);
+            // 방향 전환으로 발사 위치가 바뀌면 새 위치에서 다시 계산합니다.
+            origin = firePoint != null ? firePoint.position : transform.position;
+            direction = targetPosition - (Vector2)origin;
+        }
         if (direction.sqrMagnitude < 0.001f)
             direction = transform.localScale.x < 0 ? Vector2.left : Vector2.right;
 

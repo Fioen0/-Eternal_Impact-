@@ -27,6 +27,20 @@ public class BringerOfDeathBossAI : MonoBehaviour
     [SerializeField] private Transform attackPoint;
     [SerializeField] private Transform visual;
 
+    [Header("Phase two")]
+    [SerializeField, Range(0.1f, 0.9f)] private float phaseTwoHealth = 0.5f;
+    [SerializeField, Min(0f)] private float teleportHiddenDuration = 0.5f;
+    [SerializeField, Min(0.1f)] private float spellInterval = 1.4f;
+    [SerializeField, Min(0.1f)] private float spellHeight = 5f;
+    [SerializeField, Min(1f)] private float spellScale = 12f;
+    [SerializeField, Min(1)] private int spellDamage = 2;
+    [SerializeField, Min(0.1f)] private float spellCastDuration = 1.2f;
+    private BossPhaseVisual phaseRune;
+    private bool phaseTwo;
+    private bool nextSpell;
+    private Collider2D bossCollider;
+    private SpriteRenderer bossRenderer;
+    private RigidbodyConstraints2D originalConstraints;
     private Rigidbody2D body;
     private CharacterAttack characterAttack;
     private CharacterStats stats;
@@ -41,6 +55,9 @@ public class BringerOfDeathBossAI : MonoBehaviour
     private void Awake()
     {
         body = GetComponent<Rigidbody2D>();
+        if (body != null) originalConstraints = body.constraints;
+        bossCollider = GetComponent<Collider2D>();
+        bossRenderer = visual != null ? visual.GetComponent<SpriteRenderer>() : GetComponentInChildren<SpriteRenderer>();
         characterAttack = GetComponent<CharacterAttack>();
         stats = GetComponent<CharacterStats>();
 
@@ -61,8 +78,21 @@ public class BringerOfDeathBossAI : MonoBehaviour
 
     private void OnDisable()
     {
+        SetTeleportHidden(false);
+        if (phaseRune != null) Destroy(phaseRune.gameObject);
+        if (stats != null) stats.SetDamageSuppressed(false);
+        if (body != null) body.constraints = originalConstraints;
         if (stats != null)
             stats.Died -= HandleDeath;
+    }
+
+    private void FixedUpdate()
+    {
+        if (body == null) return;
+        // Keep physics contacts from pushing the boss during a stationary attack.
+        body.constraints = isAttacking ? originalConstraints | RigidbodyConstraints2D.FreezePositionX : originalConstraints;
+        if (isAttacking)
+            body.velocity = new Vector2(0f, body.velocity.y);
     }
 
     private void Update()
@@ -70,6 +100,14 @@ public class BringerOfDeathBossAI : MonoBehaviour
         if (stats != null && stats.isDead)
         {
             StopMoving();
+            return;
+        }
+
+        if (!phaseTwo && stats != null && stats.CurrentHealth <= stats.MaxHealth * phaseTwoHealth)
+        {
+            phaseTwo = true;
+            StopAllCoroutines();
+            StartCoroutine(EnterPhaseTwo());
             return;
         }
 
@@ -94,12 +132,14 @@ public class BringerOfDeathBossAI : MonoBehaviour
         }
 
         FacePlayer();
-        if (distance <= attackRange)
+        if (distance <= attackRange || (phaseTwo && nextSpell && distance <= detectRange))
         {
             StopMoving();
             if (characterAttack != null && characterAttack.CanAttack())
             {
-                if (attacksSinceTeleport >= 1 && distance <= teleportAttackRange)
+                if (phaseTwo)
+                    StartCoroutine(PhaseTwoAttack());
+                else if (attacksSinceTeleport >= 1 && distance <= teleportAttackRange)
                     StartCoroutine(TeleportAttack());
                 else
                     StartCoroutine(PerformAttack());
@@ -118,7 +158,26 @@ public class BringerOfDeathBossAI : MonoBehaviour
         }
 
         if (animator != null)
-            animator.SetBool("isMoving", Mathf.Abs(body.velocity.x) > 0.1f);
+        {
+            bool moving = body != null && Mathf.Abs(body.velocity.x) > 0.1f;
+            animator.SetBool("isMoving", moving);
+            PlayLocomotion(moving ? "Bringer_Run" : "Bringer_anim");
+        }
+    }
+
+    private IEnumerator EnterPhaseTwo()
+    {
+        isAttacking = true;
+        SetTeleportHidden(false);
+        stats.SetDamageSuppressed(true);
+        StopMoving();
+        if (animator != null) animator.Play("Bringer_anim", 0, 0f);
+        Vector3 feet = bossCollider != null ? new Vector3(bossCollider.bounds.center.x, bossCollider.bounds.min.y, transform.position.z) : transform.position;
+        BossPhaseVisual.PlayWave(feet, null, false);
+        phaseRune = BossPhaseVisual.PlayWave(feet, transform, true);
+        yield return new WaitForSeconds(3f);
+        stats.SetDamageSuppressed(false);
+        isAttacking = false;
     }
 
     private void FindPlayer()
@@ -177,27 +236,38 @@ public class BringerOfDeathBossAI : MonoBehaviour
         yield return new WaitForSeconds(attackWarningDuration);
         if (stats != null && stats.isDead) yield break;
         FacePlayer();
-        if (animator != null) animator.Play("Bringer_Attack", 0, 0f);
+        if (animator != null) animator.Play("Phase1Attack", 0, 0f);
         characterAttack.DoAttack();
 
         yield return new WaitForSeconds(hitDelay);
         if (stats == null || !stats.isDead)
             characterAttack.HitCheck();
-        yield return new WaitForSeconds(Mathf.Max(0f, attackDuration - hitDelay) + attackCooldown);
+        yield return new WaitForSeconds(Mathf.Max(0f, attackDuration - hitDelay));
+        if (animator != null) animator.Play("Bringer_anim", 0, 0f);
+        yield return new WaitForSeconds(attackCooldown);
         attacksSinceTeleport++;
         yield return new WaitForSeconds(teleportInterval);
         isAttacking = false;
     }
 
-    private IEnumerator TeleportAttack()
+    private IEnumerator TeleportAttack(bool enhanced = false)
     {
         isAttacking = true;
         StopMoving();
 
-        if (animator != null)
-            animator.Play("Bringer_Death", 0, 0f);
+        string teleportState = enhanced ? "Phase2Death" : "Phase1Death";
+        if (animator != null) animator.Play(teleportState, 0, 0f);
         yield return new WaitForSeconds(teleportOutDuration);
         if (stats != null && stats.isDead) yield break;
+
+        SetTeleportHidden(true);
+        yield return new WaitForSeconds(teleportHiddenDuration);
+        if (stats != null && stats.isDead || player == null)
+        {
+            SetTeleportHidden(false);
+            isAttacking = false;
+            yield break;
+        }
 
         float playerFacing = Mathf.Sign(player.localScale.x);
         if (Mathf.Approximately(playerFacing, 0f)) playerFacing = 1f;
@@ -211,34 +281,108 @@ public class BringerOfDeathBossAI : MonoBehaviour
             if (otherSideGround.collider != null)
                 behindPlayerX = otherSideX;
         }
-        transform.position = new Vector3(behindPlayerX, transform.position.y, transform.position.z);
+        body.position = new Vector2(behindPlayerX, body.position.y);
         FacePlayer();
 
+        SetTeleportHidden(false);
         float reverseElapsed = 0f;
         while (reverseElapsed < teleportInDuration)
         {
             if (stats != null && stats.isDead) yield break;
             float normalizedTime = 1f - reverseElapsed / Mathf.Max(teleportInDuration, 0.01f);
             if (animator != null)
-                animator.Play("Bringer_Death", 0, normalizedTime);
+                animator.Play(teleportState, 0, normalizedTime);
             reverseElapsed += Time.deltaTime;
             yield return null;
         }
-        if (animator != null) animator.Play("Bringer_Death", 0, 0f);
+        if (animator != null) animator.Play(teleportState, 0, 0f);
         if (stats != null && stats.isDead) yield break;
+
+        if (enhanced)
+        {
+            if (animator != null) animator.Play("Bringer_anim", 0, 0f);
+            attacksSinceTeleport = 0;
+            isAttacking = false;
+            yield break;
+        }
 
         ShowAttackWarning();
         yield return new WaitForSeconds(attackWarningDuration);
         if (stats != null && stats.isDead) yield break;
         FacePlayer();
-        if (animator != null) animator.Play("Bringer_Attack", 0, 0f);
+        if (animator != null) animator.Play("Phase1Attack", 0, 0f);
         characterAttack.DoAttack();
         yield return new WaitForSeconds(hitDelay);
         if (stats == null || !stats.isDead)
             characterAttack.HitCheck();
-        yield return new WaitForSeconds(Mathf.Max(0f, attackDuration - hitDelay) + attackCooldown);
+        yield return new WaitForSeconds(Mathf.Max(0f, attackDuration - hitDelay));
+        if (animator != null) animator.Play("Bringer_anim", 0, 0f);
+        yield return new WaitForSeconds(attackCooldown);
         attacksSinceTeleport = 0;
         isAttacking = false;
+    }
+
+    private IEnumerator PhaseTwoAttack()
+    {
+        isAttacking = true;
+        StopMoving();
+        if (nextSpell)
+        {
+            // Hold position throughout the cast. The cast clip plays once.
+            if (animator != null) animator.Play("Phase2Cast", 0, 0f);
+            yield return new WaitForSeconds(spellCastDuration);
+            int count = Random.Range(2, 4);
+            for (int i = 0; i < count; i++)
+            {
+                if (stats != null && stats.isDead || player == null)
+                {
+                    isAttacking = false;
+                    yield break;
+                }
+                SpawnFallingSpell();
+                if (i + 1 < count) yield return new WaitForSeconds(spellInterval);
+            }
+        }
+        else
+        {
+            ShowAttackWarning();
+            yield return new WaitForSeconds(attackWarningDuration);
+            if (stats != null && stats.isDead) yield break;
+            FacePlayer();
+            if (animator != null) animator.Play("Phase2Attack", 0, 0f);
+            characterAttack.DoAttack();
+            yield return new WaitForSeconds(hitDelay);
+            if (stats == null || !stats.isDead) characterAttack.HitCheck();
+            yield return new WaitForSeconds(Mathf.Max(0f, attackDuration - hitDelay));
+            if (animator != null) animator.Play("Bringer_anim", 0, 0f);
+        }
+        if (stats != null && stats.isDead) yield break;
+        nextSpell = !nextSpell;
+        yield return TeleportAttack(true);
+    }
+
+    private void SpawnFallingSpell()
+    {
+        GameObject prefab = Resources.Load<GameObject>("BringerFallingSpell");
+        if (prefab == null) return;
+        Collider2D targetCollider = player.GetComponent<Collider2D>();
+        Vector3 target = targetCollider != null ? targetCollider.bounds.center : player.position;
+        RaycastHit2D ground = Physics2D.Raycast(target, Vector2.down, spellHeight + 3f, groundLayer);
+        if (ground.collider != null) target.y = ground.point.y;
+        // The source sprite is centered on its 140 x 93 pixel cell at 100 PPU.
+        // Anchor the bottom of that cell at the sampled ground height.
+        Vector3 start = target + Vector3.up * (0.465f * spellScale);
+        GameObject spell = Instantiate(prefab, start, Quaternion.identity);
+        spell.transform.localScale = Vector3.one * spellScale;
+        spell.GetComponent<FallingBossSpell>().Launch(playerLayer, spellDamage);
+    }
+
+    private void SetTeleportHidden(bool hidden)
+    {
+        if (phaseRune != null) phaseRune.SetVisible(!hidden);
+        if (bossCollider != null) bossCollider.enabled = !hidden;
+        if (bossRenderer != null) bossRenderer.enabled = !hidden;
+        if (stats != null) stats.SetDamageSuppressed(hidden);
     }
 
     private void ShowAttackWarning()
@@ -256,17 +400,28 @@ public class BringerOfDeathBossAI : MonoBehaviour
         }
         RadiantBurstVfx.PlayAt(warningPosition);
     }
+    private void PlayLocomotion(string state)
+    {
+        if (animator == null) return;
+        var current = animator.GetCurrentAnimatorStateInfo(0);
+        if (!current.IsName(state))
+            animator.Play(state, 0, 0f);
+    }
+
     private void StopMoving()
     {
         if (body != null)
             body.velocity = new Vector2(0f, body.velocity.y);
         if (animator != null)
             animator.SetBool("isMoving", false);
+
     }
 
     private void HandleDeath()
     {
+        if (phaseRune != null) Destroy(phaseRune.gameObject);
         isAttacking = false;
+        SetTeleportHidden(false);
         StopAllCoroutines();
         StopMoving();
 

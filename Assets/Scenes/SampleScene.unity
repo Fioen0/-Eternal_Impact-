@@ -5010,7 +5010,7 @@ Transform:
   serializedVersion: 2
   m_LocalRotation: {x: -0, y: -0, z: -0, w: 1}
   m_LocalPosition: {x: 0, y: 0, z: 0}
-  m_LocalScale: {x: 0.5, y: 0.5, z: 1}
+  m_LocalScale: {x: 2.5, y: 2.5, z: 2.5}
   m_ConstrainProportionsScale: 0
   m_Children: []
   m_Father: {fileID: 1310303128}
@@ -5056,7 +5056,7 @@ SpriteRenderer:
   m_SortingLayerID: 0
   m_SortingLayer: 0
   m_SortingOrder: 0
-  m_Sprite: {fileID: -1367590735, guid: 4c5d7bfb6665d734090fbce182791571, type: 3}
+  m_Sprite: {fileID: -7478735858822295273, guid: bcd0b4323fe07884bb441d0898121f2c, type: 3}
   m_Color: {r: 1, g: 1, b: 1, a: 1}
   m_FlipX: 0
   m_FlipY: 0
@@ -7239,6 +7239,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   moveSpeed: 7
   jumpForce: 20
+  jumpReleaseMultiplier: 0.45
   groundCheck: {fileID: 1447160764}
   groundLayer:
     serializedVersion: 2
@@ -7267,6 +7268,8 @@ MonoBehaviour:
   OnHealthChanged:
     m_PersistentCalls:
       m_Calls: []
+  fallOnDeath: 0
+  fallingCorpseLifetime: 4
 --- !u!114 &1310303134
 MonoBehaviour:
   m_ObjectHideFlags: 0

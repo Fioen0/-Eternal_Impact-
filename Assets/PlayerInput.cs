@@ -17,6 +17,10 @@ public class PlayerInput : MonoBehaviour
     private CharacterStats characterStats;
     private PlayerSkillController skillController;
     private bool isAttacking;
+    private int comboStep;
+    private bool pendingComboLower;
+    private float lastAttackTime = float.NegativeInfinity;
+    [SerializeField, Min(0.1f)] private float comboResetTime = 0.8f;
     
     void Start()
     {
@@ -72,6 +76,10 @@ public class PlayerInput : MonoBehaviour
             yield break;
 
         isAttacking = true;
+        if (Time.time - lastAttackTime > comboResetTime) comboStep = 0;
+        pendingComboLower = comboStep == 1;
+        comboStep = (comboStep + 1) % 2;
+        lastAttackTime = Time.time;
         if (playerMovement != null) playerMovement.SetAttacking(true);
         if (characterAttack != null) characterAttack.DoAttack();
 
@@ -88,6 +96,13 @@ public class PlayerInput : MonoBehaviour
         }
 
         FinishAttack();
+    }
+
+    public void PlayAttackVfxAtHit()
+    {
+        if (!isAttacking) return;
+        float facing = transform.localScale.x >= 0f ? 1f : -1f;
+        PendulumVfx.Play(transform, facing, pendingComboLower);
     }
 
     // Called by the final animation event on the attack clip.

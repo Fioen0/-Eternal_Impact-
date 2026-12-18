@@ -3,6 +3,7 @@ using UnityEngine;
 
 public class PlayerSkillController : MonoBehaviour
 {
+    private Animator visualAnimator;
     private CharacterStats characterStats;
     private float parryDuration;
     private float parryCooldown;
@@ -17,6 +18,7 @@ public class PlayerSkillController : MonoBehaviour
     private void Awake()
     {
         characterStats = GetComponent<CharacterStats>();
+        visualAnimator = GetComponentInChildren<Animator>();
     }
 
     public void ConfigureParry(float duration, float cooldown)
@@ -44,9 +46,12 @@ public class PlayerSkillController : MonoBehaviour
     private IEnumerator ParryRoutine()
     {
         IsParrying = true;
+        if (visualAnimator != null) visualAnimator.Play("Player_Parry", 0, 0f);
         activeWard = AegisWardVfx.Show(transform);
         yield return new WaitForSeconds(parryDuration);
         IsParrying = false;
+        if (visualAnimator != null && (characterStats == null || !characterStats.isDead))
+            visualAnimator.Play("Player_Idle", 0, 0f);
         if (activeWard != null) Destroy(activeWard);
         activeWard = null;
         parryRoutine = null;

@@ -228,6 +228,7 @@ MonoBehaviour:
   teleportBehindDistance: 2.8
   teleportInterval: 1.2
   teleportAttackRange: 3.5
+  spellScale: 12
   goldDropAmount: 100
   attackPoint: {fileID: 775119129}
   visual: {fileID: 1874950183}
@@ -249,7 +250,7 @@ MonoBehaviour:
   targetLayer:
     serializedVersion: 2
     m_Bits: 256
-  attackEffectPrefab: {fileID: 987083297778883385, guid: 27277137d0605bd45bd741cdb791e0c1, type: 3}
+  attackEffectPrefab: {fileID: 0}
 --- !u!1 &775119128
 GameObject:
   m_ObjectHideFlags: 0

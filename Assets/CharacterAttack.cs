@@ -58,15 +58,20 @@ public class CharacterAttack : MonoBehaviour
         // myStats에 저장된 공격력을 가져오고, 없으면 기본값 10 사용
         int damage = (myStats != null) ? myStats.AttackDamage : 10;
 
+        var hitCharacters = new System.Collections.Generic.HashSet<CharacterStats>();
         foreach (Collider2D target in hitTargets)
         {
             // 나 자신을 때리는 경우 방지
             if (target.gameObject == gameObject) continue;
 
-            CharacterStats targetStats = target.GetComponent<CharacterStats>();
-            if (targetStats != null)
+            CharacterStats targetStats = target.GetComponentInParent<CharacterStats>();
+            if (targetStats != null && targetStats != myStats && hitCharacters.Add(targetStats))
             {
+                int previousHealth = targetStats.CurrentHealth;
+                Vector2 hitPoint = target.ClosestPoint(attackPoint.position);
                 targetStats.TakeDamage(damage);
+                if (CompareTag("Player") && targetStats.CurrentHealth < previousHealth)
+                    HitFlashVfx.Play(new Vector3(hitPoint.x, hitPoint.y, transform.position.z));
                 Debug.Log($"{gameObject.name}이(가) {target.name}에게 {damage} 데미지를 입혔습니다!");
             }
         }

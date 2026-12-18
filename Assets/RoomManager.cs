@@ -40,12 +40,15 @@ public class RoomManager : MonoBehaviour
 
     private bool isCleared = false;
     private bool hasSpawnedConfiguredEnemies = false;
+    private bool entered;
 
     void Start()
     {
         if (roomType == RoomType.Shop || roomType == RoomType.Treasure)
         {
-            ClearRoom();
+            // 비전투 방은 처음부터 출구를 열어 둡니다.
+            isCleared = true;
+            if (exitDoor != null) exitDoor.SetDoorOpen(true);
         }
         else if (exitDoor != null)
         {
@@ -65,6 +68,8 @@ public class RoomManager : MonoBehaviour
             return;
         }
 
+        entered = true;
+
         if (playerSpawnPoint != null)
             player.transform.position = playerSpawnPoint.position;
 
@@ -77,7 +82,7 @@ public class RoomManager : MonoBehaviour
 
     void Update()
     {
-        if (isCleared) return;
+        if (isCleared || !entered) return;
 
         // Boss rooms are inactive until EnterRoom spawns their configured boss.
         if (roomType == RoomType.Boss && !hasSpawnedConfiguredEnemies)
@@ -180,7 +185,7 @@ public class RoomManager : MonoBehaviour
     private void ClearRoom()
     {
         isCleared = true;
-        Debug.Log("방 클리어 완료! 출구 문이 열렸습니다.");
+        Debug.Log($"[{name}] 방 클리어 완료! 출구 문이 열렸습니다.", this);
 
         if (roomType == RoomType.Boss && bossHealthBar != null)
             bossHealthBar.HideBoss();

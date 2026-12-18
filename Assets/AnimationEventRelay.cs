@@ -25,6 +25,7 @@ public class AnimationEventRelay : MonoBehaviour
         if (characterAttack != null)
         {
             // 부모의 CharacterAttack 스크립트에 있는 HitCheck() 함수를 호출합니다.
+            if (playerInput != null) playerInput.PlayAttackVfxAtHit();
             characterAttack.HitCheck();
         }
     }

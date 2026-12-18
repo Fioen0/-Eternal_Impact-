@@ -25,14 +25,11 @@ public class OneWayPlatform : MonoBehaviour
         platformEffector = GetComponent<PlatformEffector2D>();
 
         if (platformCollider != null)
-            platformCollider.usedByEffector = true;
-
-        if (platformEffector != null)
         {
-            platformEffector.useOneWay = true;
-            platformEffector.surfaceArc = 180f;
-            platformEffector.useSideFriction = false;
-            platformEffector.useSideBounce = false;
+            platformCollider.usedByEffector = false;
+            platformCollider.isTrigger = true;
         }
+        if (platformEffector != null)
+            platformEffector.enabled = false;
     }
 }

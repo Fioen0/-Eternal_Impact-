@@ -19,6 +19,8 @@ public class CharacterStats : MonoBehaviour
     [SerializeField] private float invincibleDuration = 1.0f; // 피격 후 무적 시간 (초)
     
     // 외부 접근용 변수 및 프로퍼티
+    private bool damageSuppressed;
+    public void SetDamageSuppressed(bool suppressed) => damageSuppressed = suppressed;
     public bool isInvincible = false; 
     public bool isDead { get; private set; } = false;
 
@@ -30,6 +32,10 @@ public class CharacterStats : MonoBehaviour
     // HeartListUI와 HealthBar 모두 지원 가능합니다.
     [Header("UI 연동 이벤트")]
     public UnityEvent<int, int> OnHealthChanged;
+
+    [Header("사망 설정")]
+    [SerializeField] private bool fallOnDeath;
+    [SerializeField, Min(0f)] private float fallingCorpseLifetime = 4f;
 
     private Collider2D playerCollider;
     private Animator anim;
@@ -74,7 +80,7 @@ public class CharacterStats : MonoBehaviour
     // 데미지 입기
     public void TakeDamage(int damage)
     {
-        if (isDead || isInvincible || damage <= 0) return;
+        if (isDead || isInvincible || damageSuppressed || damage <= 0) return;
 
         currentHealth -= damage;
         currentHealth = Mathf.Max(currentHealth, 0);
@@ -113,21 +119,93 @@ public class CharacterStats : MonoBehaviour
         isInvincible = false;
     }
 
+    private IEnumerator AlignCorpseCollider()
+    {
+        // FlyingEye Death.png의 각 프레임에서 투명 여백을 제외한 픽셀 범위입니다.
+        SpriteRenderer sprite = anim != null ? anim.GetComponent<SpriteRenderer>() : null;
+        if (sprite == null && anim != null) sprite = anim.GetComponentInChildren<SpriteRenderer>();
+        Sprite previous = null;
+        while (isDead && sprite != null && playerCollider != null)
+        {
+            yield return null;
+            Sprite frame = sprite.sprite;
+            if (frame == null || frame == previous) continue;
+            Rect pixels;
+            switch (frame.name)
+            {
+                case "Death_0": pixels = Rect.MinMaxRect(57, 58, 98, 89); break;
+                case "Death_1": pixels = Rect.MinMaxRect(69, 51, 88, 80); break;
+                case "Death_2": pixels = Rect.MinMaxRect(50, 49, 106, 62); break;
+                case "Death_3": pixels = Rect.MinMaxRect(53, 49, 102, 64); break;
+                default: continue;
+            }
+            previous = frame;
+            Vector2 a = (pixels.min - frame.pivot) / frame.pixelsPerUnit;
+            Vector2 z = (pixels.max - frame.pivot) / frame.pixelsPerUnit;
+            if (sprite.flipX) { a.x = -a.x; z.x = -z.x; }
+            if (sprite.flipY) { a.y = -a.y; z.y = -z.y; }
+            Vector3 first = playerCollider.transform.InverseTransformPoint(sprite.transform.TransformPoint(a));
+            Vector3 last = playerCollider.transform.InverseTransformPoint(sprite.transform.TransformPoint(z));
+            Vector2 size = new Vector2(Mathf.Abs(last.x - first.x), Mathf.Abs(last.y - first.y));
+            Vector2 center = new Vector2((first.x + last.x) * 0.5f, (first.y + last.y) * 0.5f);
+            if (playerCollider is CapsuleCollider2D capsule)
+            {
+                capsule.direction = size.x > size.y ? CapsuleDirection2D.Horizontal : CapsuleDirection2D.Vertical;
+                capsule.size = size;
+                capsule.offset = center;
+            }
+            else if (playerCollider is BoxCollider2D box)
+            {
+                box.size = size;
+                box.offset = center;
+            }
+        }
+    }
+
     private void Die()
     {
         isDead = true;
         Died?.Invoke();
 
-        if (playerCollider != null) playerCollider.enabled = false;
-
-        if (rb != null)
+        bool fall = fallOnDeath && rb != null && !CompareTag("Player");
+        if (fall)
         {
+            // AI가 매 프레임 속도를 지우지 않도록 사망 후 이동을 중지합니다.
+            var meleeAI = GetComponent<EnemyAI>();
+            if (meleeAI != null) meleeAI.enabled = false;
+            var rangedAI = GetComponent<RangedEnemyAI>();
+            if (rangedAI != null) rangedAI.enabled = false;
             rb.velocity = Vector2.zero;
-            rb.simulated = false;
+            rb.bodyType = RigidbodyType2D.Dynamic;
+            rb.constraints &= ~RigidbodyConstraints2D.FreezePositionY;
+            rb.gravityScale = 1f;
+            rb.simulated = true;
+            rb.WakeUp();
+            StartCoroutine(AlignCorpseCollider());
+            if (playerCollider != null)
+            {
+                var player = GameObject.FindGameObjectWithTag("Player");
+                if (player != null)
+                    foreach (var collider in player.GetComponentsInChildren<Collider2D>())
+                        Physics2D.IgnoreCollision(playerCollider, collider);
+            }
+        }
+        else
+        {
+            if (playerCollider != null) playerCollider.enabled = false;
+            if (rb != null)
+            {
+                rb.velocity = Vector2.zero;
+                rb.simulated = false;
+            }
         }
 
-        if (anim != null) anim.SetTrigger("Die");
+        if (anim != null)
+        {
+            if (CompareTag("Player")) anim.enabled = false;
+            else anim.SetTrigger("Die");
+        }
 
-        Destroy(gameObject, 1.5f);
+        Destroy(gameObject, fall ? fallingCorpseLifetime : 1.5f);
     }
 }
